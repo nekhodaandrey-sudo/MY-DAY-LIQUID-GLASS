@@ -20,9 +20,9 @@ import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.appwidget.provideContent
-import androidx.glance.currentState
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.layout.*
 import androidx.glance.state.PreferencesGlanceStateDefinition
@@ -92,7 +92,6 @@ class MyDayWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-
         WorkManager.getInstance(context)
             .cancelUniqueWork("my_day_refresh")
     }
@@ -109,11 +108,18 @@ class MyDayWidget : GlanceAppWidget() {
     ) {
         val tasks = loadTasks(context)
 
+        // Получаем состояние до создания интерфейса.
+        // Это исключает вызов проблемной inline-функции currentState().
+        val state = getAppWidgetState(
+            context,
+            PreferencesGlanceStateDefinition,
+            id
+        )
+
         provideContent {
-            val state = currentState<Preferences>()
+
             val now = Calendar.getInstance()
 
-            // До 00:30 продолжаем показывать предыдущий день.
             val effective = (now.clone() as Calendar).apply {
                 if (
                     get(Calendar.HOUR_OF_DAY) == 0 &&
@@ -159,7 +165,9 @@ class MyDayWidget : GlanceAppWidget() {
             }
 
             val completed = list.indices.count { index ->
-                state[booleanPreferencesKey(checkKey(date, index))] == true
+                state[booleanPreferencesKey(
+                    checkKey(date, index)
+                )] == true
             }
 
             Column(
@@ -171,7 +179,6 @@ class MyDayWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.Top
             ) {
 
-                // Верхняя часть: название, день и часы.
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -236,7 +243,6 @@ class MyDayWidget : GlanceAppWidget() {
 
                 Spacer(GlanceModifier.height(9.dp))
 
-                // Прогресс времени дня.
                 LinearProgressIndicator(
                     progress = progress,
                     modifier = GlanceModifier
@@ -263,7 +269,6 @@ class MyDayWidget : GlanceAppWidget() {
 
                 if (!weekday) {
 
-                    // Выходной.
                     Box(
                         modifier = GlanceModifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -280,8 +285,6 @@ class MyDayWidget : GlanceAppWidget() {
 
                 } else {
 
-                    // Разбиваем задачи на группы, чтобы не создавать
-                    // слишком длинную колонку элементов.
                     Column(
                         modifier = GlanceModifier.fillMaxWidth()
                     ) {
@@ -388,7 +391,6 @@ class MyDayWidget : GlanceAppWidget() {
 
                 Spacer(GlanceModifier.defaultWeight())
 
-                // Нижняя строка.
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
