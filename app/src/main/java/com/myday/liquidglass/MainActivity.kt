@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.glance.GlanceId
@@ -14,22 +16,21 @@ import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.state.PreferencesGlanceStateDefinition
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.appwidget.provideContent
 import androidx.glance.currentState
 import androidx.glance.background
-import androidx.glance.cornerRadius
 import androidx.glance.layout.*
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.text.FontWeight
 import androidx.glance.text.TextAlign
 import androidx.glance.unit.ColorProvider
-import androidx.glance.unit.dp
-import androidx.glance.unit.sp
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -58,8 +59,9 @@ private val dayNames = arrayOf(
     "Суббота"
 )
 
-private fun glassColor(value: Long) =
-    ColorProvider(Color(value.toInt()))
+private fun glassColor(value: Long): ColorProvider {
+    return ColorProvider(Color(value.toInt()))
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,6 +92,7 @@ class MyDayWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
+
         WorkManager.getInstance(context)
             .cancelUniqueWork("my_day_refresh")
     }
@@ -110,6 +113,7 @@ class MyDayWidget : GlanceAppWidget() {
             val state = currentState<Preferences>()
             val now = Calendar.getInstance()
 
+            // До 00:30 продолжаем показывать предыдущий день.
             val effective = (now.clone() as Calendar).apply {
                 if (
                     get(Calendar.HOUR_OF_DAY) == 0 &&
@@ -149,13 +153,13 @@ class MyDayWidget : GlanceAppWidget() {
                 Locale.US
             ).format(effective.time)
 
-            val currentIndex = list.indexOfFirst {
-                currentMinute >= minutes(it.start) &&
-                currentMinute < minutes(it.end)
+            val currentIndex = list.indexOfFirst { task ->
+                currentMinute >= minutes(task.start) &&
+                currentMinute < minutes(task.end)
             }
 
-            val completed = list.indices.count {
-                state[booleanPreferencesKey(checkKey(date, it))] == true
+            val completed = list.indices.count { index ->
+                state[booleanPreferencesKey(checkKey(date, index))] == true
             }
 
             Column(
@@ -167,7 +171,7 @@ class MyDayWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.Top
             ) {
 
-                // Заголовок и часы
+                // Верхняя часть: название, день и часы.
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -232,22 +236,15 @@ class MyDayWidget : GlanceAppWidget() {
 
                 Spacer(GlanceModifier.height(9.dp))
 
-                // Прогресс дня
-                Box(
+                // Прогресс времени дня.
+                LinearProgressIndicator(
+                    progress = progress,
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .background(glassColor(0x44FFFFFFL))
-                        .cornerRadius(8.dp)
-                ) {
-                    Box(
-                        modifier = GlanceModifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(progress)
-                            .background(glassColor(0xFF75C8FFL))
-                            .cornerRadius(8.dp)
-                    ) {}
-                }
+                        .height(5.dp),
+                    color = glassColor(0xFF75C8FFL),
+                    backgroundColor = glassColor(0x44FFFFFFL)
+                )
 
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
@@ -264,8 +261,9 @@ class MyDayWidget : GlanceAppWidget() {
 
                 Spacer(GlanceModifier.height(5.dp))
 
-                // Выходные
                 if (!weekday) {
+
+                    // Выходной.
                     Box(
                         modifier = GlanceModifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -279,95 +277,109 @@ class MyDayWidget : GlanceAppWidget() {
                             )
                         )
                     }
+
                 } else {
 
-                    // Список задач
+                    // Разбиваем задачи на группы, чтобы не создавать
+                    // слишком длинную колонку элементов.
                     Column(
                         modifier = GlanceModifier.fillMaxWidth()
                     ) {
-                        list.forEachIndexed { index, task ->
+                        list.chunked(6).forEachIndexed { groupIndex, group ->
 
-                            val key = booleanPreferencesKey(
-                                checkKey(date, index)
-                            )
+                            Column(
+                                modifier = GlanceModifier.fillMaxWidth()
+                            ) {
+                                group.forEachIndexed { itemIndex, task ->
 
-                            val checked = state[key] == true
-                            val isCurrent = index == currentIndex
+                                    val index = groupIndex * 6 + itemIndex
 
-                            Row(
-                                modifier = GlanceModifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        vertical = 2.dp,
-                                        horizontal = 5.dp
+                                    val key = booleanPreferencesKey(
+                                        checkKey(date, index)
                                     )
-                                    .background(
-                                        if (isCurrent)
-                                            glassColor(0x5548AFFF)
-                                        else
-                                            glassColor(0x18FFFFFFL)
-                                    )
-                                    .cornerRadius(9.dp)
-                                    .clickable(
-                                        actionRunCallback<CompleteTaskAction>(
-                                            actionParametersOf(
-                                                TaskIndexKey to index,
-                                                DateKey to date,
-                                                CheckedKey to !checked
+
+                                    val checked = state[key] == true
+                                    val isCurrent = index == currentIndex
+
+                                    Row(
+                                        modifier = GlanceModifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                vertical = 2.dp,
+                                                horizontal = 5.dp
+                                            )
+                                            .background(
+                                                if (isCurrent) {
+                                                    glassColor(0x5548AFFF)
+                                                } else {
+                                                    glassColor(0x18FFFFFFL)
+                                                }
+                                            )
+                                            .cornerRadius(9.dp)
+                                            .clickable(
+                                                actionRunCallback<CompleteTaskAction>(
+                                                    actionParametersOf(
+                                                        TaskIndexKey to index,
+                                                        DateKey to date,
+                                                        CheckedKey to !checked
+                                                    )
+                                                )
+                                            ),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            if (checked) "✓" else "○",
+                                            style = TextStyle(
+                                                color = if (checked) {
+                                                    glassColor(0xFF7BE0B5L)
+                                                } else {
+                                                    glassColor(0xBFE5F2FFL)
+                                                },
+                                                fontSize = 14.sp
                                             )
                                         )
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
 
-                                Text(
-                                    if (checked) "✓" else "○",
-                                    style = TextStyle(
-                                        color = if (checked)
-                                            glassColor(0xFF7BE0B5L)
-                                        else
-                                            glassColor(0xBFE5F2FFL),
-                                        fontSize = 14.sp
-                                    )
-                                )
+                                        Spacer(GlanceModifier.width(6.dp))
 
-                                Spacer(GlanceModifier.width(6.dp))
-
-                                Text(
-                                    "${task.start}–${task.end}",
-                                    style = TextStyle(
-                                        color = glassColor(0xFF9FC7F0L),
-                                        fontSize = 9.sp
-                                    )
-                                )
-
-                                Spacer(GlanceModifier.width(6.dp))
-
-                                Text(
-                                    task.title,
-                                    modifier = GlanceModifier.defaultWeight(),
-                                    maxLines = 1,
-                                    style = TextStyle(
-                                        color = if (checked)
-                                            glassColor(0xFF8DA4BCL)
-                                        else
-                                            glassColor(0xFFFFFFFFL),
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isCurrent)
-                                            FontWeight.Bold
-                                        else
-                                            FontWeight.Normal
-                                    )
-                                )
-
-                                if (isCurrent) {
-                                    Text(
-                                        "●",
-                                        style = TextStyle(
-                                            color = glassColor(0xFF7BD0FFL),
-                                            fontSize = 8.sp
+                                        Text(
+                                            "${task.start}–${task.end}",
+                                            style = TextStyle(
+                                                color = glassColor(0xFF9FC7F0L),
+                                                fontSize = 9.sp
+                                            )
                                         )
-                                    )
+
+                                        Spacer(GlanceModifier.width(6.dp))
+
+                                        Text(
+                                            task.title,
+                                            modifier = GlanceModifier.defaultWeight(),
+                                            maxLines = 1,
+                                            style = TextStyle(
+                                                color = if (checked) {
+                                                    glassColor(0xFF8DA4BCL)
+                                                } else {
+                                                    glassColor(0xFFFFFFFFL)
+                                                },
+                                                fontSize = 10.sp,
+                                                fontWeight = if (isCurrent) {
+                                                    FontWeight.Bold
+                                                } else {
+                                                    FontWeight.Normal
+                                                }
+                                            )
+                                        )
+
+                                        if (isCurrent) {
+                                            Text(
+                                                "●",
+                                                style = TextStyle(
+                                                    color = glassColor(0xFF7BD0FFL),
+                                                    fontSize = 8.sp
+                                                )
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -376,7 +388,7 @@ class MyDayWidget : GlanceAppWidget() {
 
                 Spacer(GlanceModifier.defaultWeight())
 
-                // Нижняя строка
+                // Нижняя строка.
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -403,51 +415,51 @@ class MyDayWidget : GlanceAppWidget() {
         }
     }
 
-    private fun minutes(t: String): Int {
-        val p = t.split(":")
-        val h = p[0].toInt()
+    private fun minutes(time: String): Int {
+        val parts = time.split(":")
+        val hour = parts[0].toInt()
 
-        return (if (h == 0) 1440 else h * 60) +
-            p[1].toInt()
+        return (if (hour == 0) 1440 else hour * 60) +
+            parts[1].toInt()
     }
 
-    private fun checkKey(date: String, index: Int) =
-        "done_${date}_$index"
+    private fun checkKey(date: String, index: Int): String {
+        return "done_${date}_$index"
+    }
 
     private suspend fun loadTasks(
         context: Context
-    ): Map<String, List<Task>> =
-        withContext(Dispatchers.IO) {
+    ): Map<String, List<Task>> = withContext(Dispatchers.IO) {
 
-            val raw = context.assets
-                .open("schedule.json")
-                .bufferedReader()
-                .use { it.readText() }
+        val raw = context.assets
+            .open("schedule.json")
+            .bufferedReader()
+            .use { it.readText() }
 
-            val obj = JSONObject(raw)
-            val out = mutableMapOf<String, List<Task>>()
+        val obj = JSONObject(raw)
+        val result = mutableMapOf<String, List<Task>>()
 
-            obj.keys().forEach { day ->
-                val arr = obj.getJSONArray(day)
-                val rows = mutableListOf<Task>()
+        obj.keys().forEach { day ->
+            val array = obj.getJSONArray(day)
+            val rows = mutableListOf<Task>()
 
-                for (i in 0 until arr.length()) {
-                    val a = arr.getJSONArray(i)
+            for (i in 0 until array.length()) {
+                val item = array.getJSONArray(i)
 
-                    rows.add(
-                        Task(
-                            a.getString(0),
-                            a.getString(1),
-                            a.getString(2)
-                        )
+                rows.add(
+                    Task(
+                        item.getString(0),
+                        item.getString(1),
+                        item.getString(2)
                     )
-                }
-
-                out[day] = rows
+                )
             }
 
-            out
+            result[day] = rows
         }
+
+        result
+    }
 }
 
 private val TaskIndexKey =
